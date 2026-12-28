@@ -29,3 +29,10 @@ Logs contain no tokens, account responses or upstream error bodies.
 This program has no public plan catalog endpoint. Public documentation facts are
 published by the independent `provider-plan-catalog` project, which has separate
 code, image, deployment and storage. Its runtime has no private account connector.
+
+The optional top-level `next_codex_reset` reports a scheduled public reset from
+[NextReset](https://nextreset.org/developers/). Keep the original `source_url`
+and tracker credit. The target `expected_at` says nothing about delivery or a
+particular plan’s eligibility. Only account windows determine routing.
+The service checks the public feed every 30 minutes after refreshing allowances.
+It omits failed checks, data two hours old and targets already reached.

@@ -16,6 +16,7 @@ import (
 type Server struct {
 	mu          sync.RWMutex
 	snapshot    *Snapshot
+	reset       *resetNotice
 	readerToken [32]byte
 	fetch       func(context.Context) (Snapshot, error)
 }
@@ -43,9 +44,18 @@ func (s *Server) Run(ctx context.Context, interval time.Duration) {
 	if interval < time.Minute {
 		interval = time.Minute
 	}
+	var nextCheck time.Time
 	refresh := func() {
 		if err := s.Refresh(ctx); err != nil {
 			log.Print("allowance refresh failed; previous snapshot retains its original expiry")
+		}
+		// Use the existing tick, after publishing account data. Readers never wait on NextReset.
+		if !time.Now().Before(nextCheck) {
+			nextCheck = time.Now().Add(30 * time.Minute)
+			notice := fetchReset(ctx, nil)
+			s.mu.Lock()
+			s.reset = notice
+			s.mu.Unlock()
 		}
 	}
 	refresh()
@@ -87,12 +97,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	snapshot := s.snapshot
+	snapshot, notice := s.snapshot, s.reset
 	s.mu.RUnlock()
 	if snapshot == nil || !snapshot.ExpiresAt.After(time.Now()) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte(`{"error":"allowance_snapshot_unavailable"}`))
 		return
 	}
-	_ = json.NewEncoder(w).Encode(snapshot)
+	if !notice.current(time.Now()) {
+		notice = nil
+	}
+	_ = json.NewEncoder(w).Encode(struct {
+		*Snapshot
+		Reset *resetNotice `json:"next_codex_reset,omitempty"`
+	}{snapshot, notice})
 }
